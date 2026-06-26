@@ -1,0 +1,48 @@
+# Strapi v5 Production Rules
+
+## Stack: Strapi v5.x · TypeScript · PostgreSQL 16 · Node 22-alpine · Cloudflare R2 · Docker + Traefik
+
+## Content Type Schemas
+
+### Collection type → src/api/{name}/content-types/{name}/schema.json
+- kind: "collectionType", singularName/pluralName: lowercase-kebab-case
+- Add slug (uid, targetField: "name") — NEVER localize it
+- SEO: seo_title (string, max 70) + seo_description (text, max 160) + seo_image (media)
+- i18n: schema-level `"pluginOptions": { "i18n": { "localized": true } }` + per-field localization on text fields
+
+### Single type → `kind: "singleType"` for homepage, global, about, contact
+
+### Components → src/components/{category}/{name}.json
+- Category name: lowercase-kebab-case
+
+## Relations — BOTH sides required in Strapi v5
+- Owning side: `"inversedBy": "<fieldName>"`
+- Inverse side: `"mappedBy": "<fieldName>"`
+
+## API Config (config/api.ts)
+```typescript
+export default { rest: { defaultLimit: 25, maxLimit: 100, withCount: true } };
+```
+
+## Storage CSP
+R2/S3 bucket domain must be in CSP img-src and media-src (config/middlewares.ts).
+
+## Bootstrap (src/index.ts)
+- Set public permissions programmatically (not via admin panel)
+- Guard seeding: check count > 0 first
+
+## Environment Variables
+ALL secrets in .env — never hardcoded. Generate: `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`
+
+## Docker
+- node:22-alpine, NODE_OPTIONS=--max-old-space-size=1536
+- postgres:16.0-alpine with pg_isready healthcheck
+- Traefik v2.11 + ACME Let's Encrypt
+- Strapi depends_on DB with service_healthy condition
+
+## Anti-patterns — NEVER
+- populate=* (always use explicit field selection)
+- Localize uid/slug fields
+- One-sided relation definitions
+- No maxLimit in api config
+- Hardcoded credentials

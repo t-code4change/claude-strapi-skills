@@ -1,0 +1,76 @@
+---
+description: Strapi v5 backend patterns — content types, relations, i18n, SEO, R2/S3 storage, PostgreSQL, Docker + Traefik
+globs: ["**/*.json", "**/config/*.ts", "**/src/api/**", "**/src/components/**", "**/src/index.ts", "Dockerfile", "docker-compose.yml"]
+alwaysApply: false
+---
+
+# Strapi v5 Production Patterns
+
+## Content Type Schema Structure
+
+### Collection type (src/api/{name}/content-types/{name}/schema.json)
+```json
+{
+  "kind": "collectionType",
+  "collectionName": "{plural_name}",
+  "info": { "singularName": "...", "pluralName": "...", "displayName": "..." },
+  "options": { "draftAndPublish": true },
+  "pluginOptions": { "i18n": { "localized": true } },
+  "attributes": {
+    "name": { "type": "string", "required": true, "maxLength": 200, "pluginOptions": { "i18n": { "localized": true } } },
+    "slug": { "type": "uid", "targetField": "name", "required": true },
+    "seo_title": { "type": "string", "maxLength": 70, "pluginOptions": { "i18n": { "localized": true } } },
+    "seo_description": { "type": "text", "maxLength": 160, "pluginOptions": { "i18n": { "localized": true } } },
+    "seo_image": { "type": "media", "multiple": false, "allowedTypes": ["images"] }
+  }
+}
+```
+
+### Single type — `"kind": "singleType"` — for homepage, global, about, contact
+
+## Relations — always define BOTH sides
+- Owning side: `"inversedBy": "<fieldName on other type>"`
+- Inverse side: `"mappedBy": "<fieldName on other type>"`
+- manyToOne + oneToMany: the "many" side is owning (has inversedBy)
+- manyToMany: pick one side as owning
+
+## i18n Rules
+- NEVER localize `uid` (slug) fields
+- All user-facing text fields should have `"pluginOptions": { "i18n": { "localized": true } }`
+- Numeric/boolean fields usually not localized
+
+## SEO on every public content type
+Add inline fields: `seo_title` (string, max 70) + `seo_description` (text, max 160) + `seo_image` (media)
+OR use `shared.seo` component: `"seo": { "type": "component", "repeatable": false, "component": "shared.seo" }`
+
+## Storage CSP (config/middlewares.ts)
+When using R2 or S3, add the storage domain to `img-src` and `media-src` in contentSecurityPolicy.
+R2: `env('CF_PUBLIC_ACCESS_URL').replace(/^https?:\/\//, '')`
+S3: `${BUCKET}.s3.${REGION}.amazonaws.com`
+
+## API Config (config/api.ts)
+```typescript
+export default { rest: { defaultLimit: 25, maxLimit: 100, withCount: true } };
+```
+ALWAYS set maxLimit — prevents unbounded queries.
+
+## Database pool (config/database.ts)
+```typescript
+pool: { min: env.int('DATABASE_POOL_MIN', 2), max: env.int('DATABASE_POOL_MAX', 10) }
+```
+
+## Bootstrap (src/index.ts)
+Set public role permissions programmatically. Check count > 0 before seeding. Never seed without guard.
+
+## Docker
+- Base: `node:22-alpine`, `NODE_OPTIONS=--max-old-space-size=1536`
+- PostgreSQL: `postgres:16.0-alpine` with `pg_isready` healthcheck
+- Traefik: v2.11 with Let's Encrypt ACME HTTP challenge
+- Strapi depends_on strapiDB with `condition: service_healthy`
+
+## Anti-patterns
+- ❌ `populate=*` — kills performance, always use explicit field selection
+- ❌ Localizing uid/slug fields
+- ❌ Relations with only one side defined (Strapi v5 requires both)
+- ❌ No maxLimit in api.ts
+- ❌ Hardcoded secrets — all in .env
